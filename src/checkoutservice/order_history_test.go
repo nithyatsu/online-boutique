@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	pb "github.com/GoogleCloudPlatform/microservices-demo/src/checkoutservice/genproto"
 )
@@ -75,5 +76,31 @@ func TestRecordOrderHistoryErrors(t *testing.T) {
 
 	if err := (&checkoutService{}).recordOrderHistory(context.Background(), nil, nil, nil); err != nil {
 		t.Fatalf("unset address should be a no-op, got %v", err)
+	}
+}
+
+func TestRecordOrderHistoryTimeout(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	orig := orderHistoryTimeout
+	orderHistoryTimeout = 50 * time.Millisecond
+	defer func() { orderHistoryTimeout = orig }()
+
+	cs := &checkoutService{orderHistorySvcAddr: strings.TrimPrefix(srv.URL, "http://")}
+	start := time.Now()
+	err := cs.recordOrderHistory(context.Background(), &pb.PlaceOrderRequest{}, &pb.OrderResult{}, &pb.Money{})
+	if err == nil || !strings.Contains(err.Error(), "deadline exceeded") {
+		t.Fatalf("expected deadline exceeded, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("call took %v, timeout not applied", elapsed)
 	}
 }

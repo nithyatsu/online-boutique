@@ -439,6 +439,9 @@ func toOrderHistoryMoney(m *pb.Money) orderHistoryMoney {
 	return orderHistoryMoney{CurrencyCode: m.GetCurrencyCode(), Units: m.GetUnits(), Nanos: m.GetNanos()}
 }
 
+// orderHistoryTimeout bounds how long recording order history may delay a checkout.
+var orderHistoryTimeout = 2 * time.Second
+
 // recordOrderHistory saves a completed order in orderhistoryservice so the
 // shopper can see it later. Callers treat failures as non-fatal.
 func (cs *checkoutService) recordOrderHistory(ctx context.Context, req *pb.PlaceOrderRequest, order *pb.OrderResult, total *pb.Money) error {
@@ -476,6 +479,8 @@ func (cs *checkoutService) recordOrderHistory(ctx context.Context, req *pb.Place
 	if err != nil {
 		return fmt.Errorf("failed to encode order: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(ctx, orderHistoryTimeout)
+	defer cancel()
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+cs.orderHistorySvcAddr+"/orders", bytes.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("failed to build order history request: %w", err)
