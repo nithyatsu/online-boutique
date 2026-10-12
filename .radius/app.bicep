@@ -108,9 +108,9 @@ resource checkoutserviceImage 'Radius.Compute/containerImages@2025-08-01-preview
     environment: environment
     application: microservicesDemoApp.id
     codeReference: 'src/checkoutservice/Dockerfile'
-    tag: 'bd3eecb'
+    tag: 'c2b0683'
     build: {
-      source: 'git::https://github.com/nithyatsu/microservices-demo.git//src/checkoutservice?ref=bd3eecb8771fa3b521eef92d37e9ebd1948dac5c'
+      source: 'git::https://github.com/nithyatsu/microservices-demo.git//src/checkoutservice?ref=c2b068370b8264aa628d80717c5afc3f14bfffcc'
     }
   }
   dependsOn: [
