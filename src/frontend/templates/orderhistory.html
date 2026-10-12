@@ -1,0 +1,108 @@
+<!--
+ Copyright 2026 Google LLC
+
+ Licensed under the Apache License, Version 2.0 (the "License");
+ you may not use this file except in compliance with the License.
+ You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+ Unless required by applicable law or agreed to in writing, software
+ distributed under the License is distributed on an "AS IS" BASIS,
+ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ See the License for the specific language governing permissions and
+ limitations under the License.
+-->
+
+{{ define "orderhistory" }}
+    {{ template "header" . }}
+
+    <div {{ with $.platform_css }} class="{{.}}" {{ end }}>
+        <span class="platform-flag">
+            {{$.platform_name}}
+        </span>
+    </div>
+
+    <main role="main" class="cart-sections order-history">
+
+        {{ if $.unavailable }}
+        <section class="empty-cart-section">
+            <h3>Order history is unavailable</h3>
+            <p>We couldn't load your past orders right now. Please try again later.</p>
+            <a class="cymbal-button-primary" href="{{ $.baseUrl }}/" role="button">Continue Shopping</a>
+        </section>
+        {{ else if eq (len $.orders) 0 }}
+        <section class="empty-cart-section">
+            <h3>You have no past orders</h3>
+            <p>Orders you place will appear here.</p>
+            <a class="cymbal-button-primary" href="{{ $.baseUrl }}/" role="button">Start Shopping</a>
+        </section>
+        {{ else }}
+        <section class="container">
+            <div class="row mb-3 py-2">
+                <div class="col-8 pl-md-0">
+                    <h3>Order History ({{ len $.orders }})</h3>
+                </div>
+                <div class="col-4 pr-md-0 text-right">
+                    <a class="cymbal-button-primary" href="{{ $.baseUrl }}/" role="button">Continue Shopping</a>
+                </div>
+            </div>
+
+            {{ range $.orders }}
+            <div class="order-history-order mb-5">
+                <div class="row border-bottom-solid padding-y-24">
+                    <div class="col-md-6 pl-md-0">
+                        <strong>Order #{{ .OrderID }}</strong><br />
+                        Placed {{ .PlacedAt }}
+                    </div>
+                    <div class="col-md-6 pr-md-0 text-md-right">
+                        Tracking #{{ .ShippingTrackingID }}<br />
+                        Ship to: {{ .ShippingAddress }}
+                    </div>
+                </div>
+
+                {{ range .Items }}
+                <div class="row cart-summary-item-row">
+                    <div class="col-md-2 pl-md-0">
+                        {{ if .Product }}
+                        <a href="{{ $.baseUrl }}/product/{{ .ProductID }}">
+                            <img class="img-fluid" alt="" src="{{ $.baseUrl }}{{ .Product.Picture }}" />
+                        </a>
+                        {{ end }}
+                    </div>
+                    <div class="col-md-10 pr-md-0">
+                        <div class="row">
+                            <div class="col">
+                                <h4>{{ if .Product }}{{ .Product.Name }}{{ else }}Product {{ .ProductID }}{{ end }}</h4>
+                            </div>
+                        </div>
+                        <div class="row cart-summary-item-row-item-id-row">
+                            <div class="col">SKU #{{ .ProductID }}</div>
+                        </div>
+                        <div class="row">
+                            <div class="col">Quantity: {{ .Quantity }}</div>
+                            <div class="col pr-md-0 text-right">
+                                <strong>{{ renderMoney .Cost }}</strong>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                {{ end }}
+
+                <div class="row cart-summary-shipping-row">
+                    <div class="col pl-md-0">Shipping</div>
+                    <div class="col pr-md-0 text-right">{{ renderMoney .ShippingCost }}</div>
+                </div>
+                <div class="row cart-summary-total-row">
+                    <div class="col pl-md-0">Total</div>
+                    <div class="col pr-md-0 text-right">{{ renderMoney .Total }}</div>
+                </div>
+            </div>
+            {{ end }}
+        </section>
+        {{ end }}
+
+    </main>
+
+    {{ template "footer" . }}
+{{ end }}
