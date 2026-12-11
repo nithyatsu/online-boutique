@@ -292,9 +292,12 @@ resource cartserviceContainer 'Radius.Compute/containers@2025-08-01-preview' = {
       cartservice: {
         env: {
           REDIS_ADDR: {
+            value: '${redisCache.properties.host}:${redisCache.properties.port},password=$(REDIS_PASSWORD),ssl=True,abortConnect=False'
+          }
+          REDIS_PASSWORD: {
             valueFrom: {
               secretKeyRef: {
-                key: 'url'
+                key: 'accessKey'
                 secretName: redisCache.properties.secrets.name
               }
             }
@@ -515,7 +518,7 @@ resource orderhistoryserviceContainer 'Radius.Compute/containers@2025-08-01-prev
             value: 'require'
           }
           POSTGRES_USER: {
-            value: 'myadmin'
+            value: postgresDb.properties.username
           }
         }
         image: orderhistoryserviceImage.properties.imageReference
