@@ -15,9 +15,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"time"
 
@@ -83,6 +87,8 @@ type checkoutService struct {
 
 	paymentSvcAddr string
 	paymentSvcConn *grpc.ClientConn
+
+	orderHistorySvcAddr string
 }
 
 func main() {
@@ -114,6 +120,7 @@ func main() {
 	mustMapEnv(&svc.currencySvcAddr, "CURRENCY_SERVICE_ADDR")
 	mustMapEnv(&svc.emailSvcAddr, "EMAIL_SERVICE_ADDR")
 	mustMapEnv(&svc.paymentSvcAddr, "PAYMENT_SERVICE_ADDR")
+	svc.orderHistorySvcAddr = os.Getenv("ORDER_HISTORY_SERVICE_ADDR")
 
 	mustConnGRPC(ctx, &svc.shippingSvcConn, svc.shippingSvcAddr)
 	mustConnGRPC(ctx, &svc.productCatalogSvcConn, svc.productCatalogSvcAddr)
@@ -275,6 +282,10 @@ func (cs *checkoutService) PlaceOrder(ctx context.Context, req *pb.PlaceOrderReq
 	} else {
 		log.Infof("order confirmation email sent to %q", req.Email)
 	}
+
+	if err := cs.recordOrderHistory(ctx, req, orderResult, &total); err != nil {
+		log.Warnf("failed to record order %q in order history: %+v", orderResult.OrderId, err)
+	}
 	resp := &pb.PlaceOrderResponse{Order: orderResult}
 	return resp, nil
 }
@@ -391,4 +402,98 @@ func (cs *checkoutService) shipOrder(ctx context.Context, address *pb.Address, i
 		return "", fmt.Errorf("shipment failed: %+v", err)
 	}
 	return resp.GetTrackingId(), nil
+}
+
+type orderHistoryMoney struct {
+	CurrencyCode string `json:"currency_code"`
+	Units        int64  `json:"units"`
+	Nanos        int32  `json:"nanos"`
+}
+
+type orderHistoryAddress struct {
+	StreetAddress string `json:"street_address"`
+	City          string `json:"city"`
+	State         string `json:"state"`
+	Country       string `json:"country"`
+	ZipCode       int32  `json:"zip_code"`
+}
+
+type orderHistoryItem struct {
+	ProductID string            `json:"product_id"`
+	Quantity  int32             `json:"quantity"`
+	Cost      orderHistoryMoney `json:"cost"`
+}
+
+type orderHistoryRecord struct {
+	OrderID            string              `json:"order_id"`
+	UserID             string              `json:"user_id"`
+	Email              string              `json:"email"`
+	ShippingTrackingID string              `json:"shipping_tracking_id"`
+	ShippingCost       orderHistoryMoney   `json:"shipping_cost"`
+	ShippingAddress    orderHistoryAddress `json:"shipping_address"`
+	Total              orderHistoryMoney   `json:"total"`
+	Items              []orderHistoryItem  `json:"items"`
+}
+
+func toOrderHistoryMoney(m *pb.Money) orderHistoryMoney {
+	return orderHistoryMoney{CurrencyCode: m.GetCurrencyCode(), Units: m.GetUnits(), Nanos: m.GetNanos()}
+}
+
+// orderHistoryTimeout bounds how long recording order history may delay a checkout.
+var orderHistoryTimeout = 2 * time.Second
+
+// recordOrderHistory saves a completed order in orderhistoryservice so the
+// shopper can see it later. Callers treat failures as non-fatal.
+func (cs *checkoutService) recordOrderHistory(ctx context.Context, req *pb.PlaceOrderRequest, order *pb.OrderResult, total *pb.Money) error {
+	if cs.orderHistorySvcAddr == "" {
+		log.Debug("ORDER_HISTORY_SERVICE_ADDR not set, skipping order history")
+		return nil
+	}
+
+	addr := order.GetShippingAddress()
+	record := orderHistoryRecord{
+		OrderID:            order.GetOrderId(),
+		UserID:             req.GetUserId(),
+		Email:              req.GetEmail(),
+		ShippingTrackingID: order.GetShippingTrackingId(),
+		ShippingCost:       toOrderHistoryMoney(order.GetShippingCost()),
+		ShippingAddress: orderHistoryAddress{
+			StreetAddress: addr.GetStreetAddress(),
+			City:          addr.GetCity(),
+			State:         addr.GetState(),
+			Country:       addr.GetCountry(),
+			ZipCode:       addr.GetZipCode(),
+		},
+		Total: toOrderHistoryMoney(total),
+		Items: make([]orderHistoryItem, 0, len(order.GetItems())),
+	}
+	for _, it := range order.GetItems() {
+		record.Items = append(record.Items, orderHistoryItem{
+			ProductID: it.GetItem().GetProductId(),
+			Quantity:  it.GetItem().GetQuantity(),
+			Cost:      toOrderHistoryMoney(it.GetCost()),
+		})
+	}
+
+	body, err := json.Marshal(record)
+	if err != nil {
+		return fmt.Errorf("failed to encode order: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, orderHistoryTimeout)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+cs.orderHistorySvcAddr+"/orders", bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("failed to build order history request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("order history request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return fmt.Errorf("order history service returned %s: %s", resp.Status, bytes.TrimSpace(msg))
+	}
+	return nil
 }

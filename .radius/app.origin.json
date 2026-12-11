@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-10-09T21:54:57.590Z",
-  "sourceCommit": "38e7348eb289eb5b87c0c6e8cb19ced0449dc389",
+  "generatedAt": "2026-10-12T16:17:35.323Z",
+  "sourceCommit": "c2b068370b8264aa628d80717c5afc3f14bfffcc",
   "skillVersion": "0.1.1",
-  "appBicepHash": "sha256:06b2b8226ecdf621aa99d65af4bb403863a584b12f525784a55e893e7cefeeff"
+  "appBicepHash": "sha256:b7d607614f3b4552e828c91b39b7b18b423bb9320a9d862b995ac67eb334b1c0"
 }
